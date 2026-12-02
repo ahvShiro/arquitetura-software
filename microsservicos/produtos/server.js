@@ -1,27 +1,18 @@
 const express = require("express");
-const db = require("./db");
+const { ObjectId } = require("mongodb");
+const { db, conectar } = require("./db");
 
 const app = express();
 
 app.use(express.json());
 
-const produtos = [
-    { id: 1, nome: "Teclado", preco: 150 },
-    { id: 2, nome: "Mouse", preco: 80 },
-    { id: 3, nome: "Monitor", preco: 900 }
-];
-
-/*app.get("/produtos", (req, res) => {
-    res.json(produtos);
-});*/
+const produtos = db.collection("produtos");
 
 app.get("/produtos", async (req, res) => {
     try {
-        const resultado = await db.query(
-            "SELECT * FROM produtos ORDER BY id"
-        );
+        const resultado = await produtos.find().toArray();
 
-        res.json(resultado.rows);
+        res.json(resultado);
     } catch (erro) {
         res.status(500).json({
             erro: "Erro ao buscar produtos"
@@ -29,26 +20,17 @@ app.get("/produtos", async (req, res) => {
     }
 });
 
-/*app.get("/produtos/:id", (req, res) => {
-    const produto = produtos.find(
-        p => p.id === Number(req.params.id)
-    );
-
-    if (!produto) {
-        return res.status(404).json({ erro: "Produto não encontrado" });
-    }
-
-    res.json(produto);
-});*/
-
 app.get("/produtos/:id", async (req, res) => {
     try {
-        const resultado = await db.query(
-            "SELECT * FROM produtos WHERE id = $1",
-            [req.params.id]
-        );
+        if (!ObjectId.isValid(req.params.id)) {
+            return res.status(404).json({
+                erro: "Produto não encontrado"
+            });
+        }
 
-        const produto = resultado.rows[0];
+        const produto = await produtos.findOne({
+            _id: new ObjectId(req.params.id)
+        });
 
         if (!produto) {
             return res.status(404).json({
@@ -74,14 +56,10 @@ app.post("/produtos", async (req, res) => {
     }
 
     try {
-        const resultado = await db.query(
-            `INSERT INTO produtos (nome, preco)
-       VALUES ($1, $2)
-       RETURNING *`,
-            [nome, preco]
-        );
+        const produto = { nome, preco };
+        const resultado = await produtos.insertOne(produto);
 
-        res.status(201).json(resultado.rows[0]);
+        res.status(201).json({ _id: resultado.insertedId, ...produto });
     } catch (erro) {
         res.status(500).json({
             erro: "Erro ao criar produto"
@@ -89,20 +67,13 @@ app.post("/produtos", async (req, res) => {
     }
 });
 
-async function criarTabela() {
-    await db.query(`
-        CREATE TABLE IF NOT EXISTS produtos (
-        id SERIAL PRIMARY KEY,
-        nome VARCHAR(100) NOT NULL,
-        preco NUMERIC(10, 2) NOT NULL
-        )
-    `);
-
-    console.log("Tabela de produtos pronta");
-}
-
-criarTabela();
-
-app.listen(3001, () => {
-    console.log("Produtos rodando na porta 3001");
-});
+conectar()
+    .then(() => {
+        app.listen(3001, () => {
+            console.log("Produtos rodando na porta 3001");
+        });
+    })
+    .catch((erro) => {
+        console.error(`Erro ao conectar no MongoDB: ${erro.message}`);
+        process.exit(1);
+    });
