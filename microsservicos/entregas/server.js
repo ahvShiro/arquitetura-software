@@ -123,6 +123,56 @@ app.get("/entregas/:id", async (req, res) => {
 });
 
 
+app.get("/entregas/pedido/:pedido_id", async (req, res) => {
+  try {
+    const resultado = await Entrega.find({ pedido_id: req.params.pedido_id });
+
+    res.json(resultado);
+  } catch (erro) {
+    res.status(500).json({
+      erro: "Erro ao buscar entregas",
+    });
+  }
+});
+
+app.put("/entregas/:id/status", async (req, res) => {
+  const { status } = req.body;
+
+  if (!Object.values(Status).includes(status)) {
+    return res.status(422).json({
+      erro: "Status inválido",
+    });
+  }
+
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({
+      erro: "Entrega não encontrada",
+    });
+  }
+
+  try {
+    const entrega = await Entrega.findByIdAndUpdate(
+      req.params.id,
+      { status },
+      { returnDocument: "after", runValidators: true },
+    );
+
+    if (!entrega) {
+      return res.status(404).json({
+        erro: "Entrega não encontrada",
+      });
+    }
+
+    res.json(entrega);
+
+  } catch (erro) {
+    res.status(500).json({
+      erro: "Erro ao atualizar entrega",
+    });
+  }
+});
+
+
 conectar()
   .then(() => {
     app.listen(3004, () => {
