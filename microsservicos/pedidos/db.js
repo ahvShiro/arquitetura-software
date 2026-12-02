@@ -1,7 +1,13 @@
-const { Pool } = require("pg");
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env"), quiet: true });
+const { MongoClient } = require("mongodb");
 
-const pool = new Pool({
-    connectionString: process.env.DATABASE_URL
-});
+const client = new MongoClient(process.env.MONGO_URI);
+const db = client.db("pedidos_db");
 
-module.exports = pool;
+async function conectar() {
+  await client.connect();
+  console.log("MongoDB conectado: pedidos_db");
+}
+
+module.exports = { db, conectar };

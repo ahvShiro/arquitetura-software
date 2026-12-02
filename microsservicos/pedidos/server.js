@@ -1,6 +1,7 @@
 const express = require("express");
 const axios = require("axios");
-const db = require("./db");
+const { ObjectId } = require("mongodb");
+const { db, conectar } = require("./db");
 
 const app = express();
 
@@ -9,11 +10,13 @@ const CLIENTES_URL = process.env.CLIENTES_URL || "http://localhost:3003";
 
 app.use(express.json());
 
+const pedidos = db.collection("pedidos");
+
 app.get("/pedidos", async (req, res) => {
   try {
-    const resultado = await db.query("SELECT * FROM pedidos ORDER BY id");
+    const resultado = await pedidos.find().toArray();
 
-    res.json(resultado.rows);
+    res.json(resultado);
   } catch (erro) {
     res.status(500).json({
       erro: "Erro ao buscar pedidos",
@@ -82,14 +85,18 @@ app.post("/pedidos", async (req, res) => {
 
     const total = produto.preco * quantidade;
 
-    const resultado = await db.query(
-      `INSERT INTO pedidos (produto_id, cliente_id, nome_produto, preco_unitario, quantidade, total)
-      VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING *`,
-      [produto.id, cliente.id, produto.nome, produto.preco, quantidade, total],
-    );
+    const pedido = {
+      produtoId: produto._id,
+      clienteId: cliente._id,
+      nomeProduto: produto.nome,
+      precoUnitario: produto.preco,
+      quantidade,
+      total,
+    };
 
-    res.status(201).json(resultado.rows[0]);
+    const resultado = await pedidos.insertOne(pedido);
+
+    res.status(201).json({ _id: resultado.insertedId, ...pedido });
   } catch (erro) {
     if (erro.status) {
       return res.status(erro.status).json({
@@ -105,11 +112,15 @@ app.post("/pedidos", async (req, res) => {
 
 app.get("/pedidos/:id", async (req, res) => {
   try {
-    const resultado = await db.query("SELECT * FROM pedidos WHERE id = $1", [
-      req.params.id,
-    ]);
+    if (!ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({
+        erro: "Pedido não encontrado",
+      });
+    }
 
-    const pedido = resultado.rows[0];
+    const pedido = await pedidos.findOne({
+      _id: new ObjectId(req.params.id),
+    });
 
     if (!pedido) {
       return res.status(404).json({
@@ -125,26 +136,13 @@ app.get("/pedidos/:id", async (req, res) => {
   }
 });
 
-app.use(express.json());
-
-async function criarTabela() {
-  await db.query(`
-        CREATE TABLE IF NOT EXISTS pedidos (
-        id SERIAL PRIMARY KEY,
-        produto_id INTEGER NOT NULL,
-        cliente_id INTEGER NOT NULL,
-        nome_produto VARCHAR(100) NOT NULL,
-        preco_unitario NUMERIC(10, 2) NOT NULL,
-        quantidade INTEGER NOT NULL,
-        total NUMERIC(10, 2) NOT NULL
-        )
-    `);
-
-  console.log("Tabela de pedidos pronta");
-}
-
-criarTabela();
-
-app.listen(3002, () => {
-  console.log("Pedidos rodando na porta 3002");
-});
+conectar()
+  .then(() => {
+    app.listen(3002, () => {
+      console.log("Pedidos rodando na porta 3002");
+    });
+  })
+  .catch((erro) => {
+    console.error(`Erro ao conectar no MongoDB: ${erro.message}`);
+    process.exit(1);
+  });
