@@ -1,21 +1,22 @@
 const express = require("express");
-const db = require("./db");
+const { ObjectId } = require("mongodb");
+const { db, conectar } = require("./db");
 
 const app = express();
 
-const CLIENTES_URL = process.env.CLIENTES_URL || "http://localhost:3003";
-
 app.use(express.json());
+
+const clientes = db.collection("clientes");
 
 app.get("/clientes", async (req, res) => {
   try {
-    const result = await db.query("SELECT * FROM clientes ORDER BY id");
+    const resultado = await clientes.find().toArray();
 
-    if (result.rowCount <= 0) {
+    if (resultado.length <= 0) {
       return res.status(404).json({ erro: "Clientes não encontrados" });
     }
 
-    res.json(result.rows);
+    res.json(resultado);
   } catch (e) {
     res.status(500).json({
       erro: "Erro ao buscar clientes",
@@ -25,13 +26,17 @@ app.get("/clientes", async (req, res) => {
 
 app.get("/clientes/:id", async (req, res) => {
   try {
-    const resultado = await db.query("SELECT * FROM clientes WHERE id = $1", [
-      req.params.id,
-    ]);
+    if (!ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({
+        erro: "Cliente não encontrado",
+      });
+    }
 
-    const cliente = resultado.rows[0];
+    const cliente = await clientes.findOne({
+      _id: new ObjectId(req.params.id),
+    });
 
-    if (!cliente || cliente === undefined) {
+    if (!cliente) {
       return res.status(404).json({
         erro: "Cliente não encontrado",
       });
@@ -48,45 +53,37 @@ app.get("/clientes/:id", async (req, res) => {
 app.post("/clientes", async (req, res) => {
   const { nome, sobrenome, email, telefone } = req.body;
 
-  if (!nome || nome === undefined) {
+  if (!nome) {
     return res.status(400).json({
       erro: "Nome é obrigatório",
     });
   }
 
-  if (!sobrenome || sobrenome === undefined) {
+  if (!sobrenome) {
     return res.status(400).json({
       erro: "Sobrenome é obrigatório",
     });
   }
 
-  if (!email || email === undefined) {
+  if (!email) {
     return res.status(400).json({
       erro: "Email é obrigatório",
     });
   }
 
-  const emailCountQuery = await db.query(
-    `SELECT COUNT(id) FROM clientes WHERE email = $1`,
-    [email],
-  );
-
-  if (parseInt(emailCountQuery.rows[0].count, 10) >= 1) {
-    return res.status(409).json({
-      erro: "Email já cadastrado",
-    });
-  }
-
   try {
-    const resultado = await db.query(
-      `INSERT INTO clientes (nome, sobrenome, email, telefone)
-       VALUES ($1, $2, $3, $4)
-       RETURNING *`,
-      [nome, sobrenome, email, telefone],
-    );
+    const existente = await clientes.findOne({ email });
 
-    res.status(201).json(resultado.rows[0]);
+    if (existente) {
+      return res.status(409).json({
+        erro: "Email já cadastrado",
+      });
+    }
 
+    const cliente = { nome, sobrenome, email, telefone };
+    const resultado = await clientes.insertOne(cliente);
+
+    res.status(201).json({ _id: resultado.insertedId, ...cliente });
   } catch (erro) {
     res.status(500).json({
       erro: "Erro ao criar cliente",
@@ -94,22 +91,13 @@ app.post("/clientes", async (req, res) => {
   }
 });
 
-async function criarTabela() {
-  await db.query(`
-        CREATE TABLE IF NOT EXISTS clientes (
-          id SERIAL PRIMARY KEY,
-          nome VARCHAR(100) NOT NULL,
-          sobrenome VARCHAR(100) NOT NULL,
-          telefone VARCHAR(20),
-          email VARCHAR(150) NOT NULL UNIQUE
-        );
-    `);
-
-  console.log("Tabela de clientes pronta");
-}
-
-criarTabela();
-
-app.listen(3003, () => {
-  console.log("Clientes rodando na porta 3003");
-});
+conectar()
+  .then(() => {
+    app.listen(3003, () => {
+      console.log("Clientes rodando na porta 3003");
+    });
+  })
+  .catch((erro) => {
+    console.error(`Erro ao conectar no MongoDB: ${erro.message}`);
+    process.exit(1);
+  });
