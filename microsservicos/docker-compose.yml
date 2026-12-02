@@ -23,6 +23,16 @@ services:
       - "3003:3003"
     env_file: .env
 
+  entregas:
+    build: ./entregas
+    ports:
+      - "3004:3004"
+    env_file: .env
+    environment:
+      PEDIDOS_URL: http://pedidos:3002
+    depends_on:
+      - pedidos
+
   gateway:
     build: ./gateway
     ports:
@@ -31,7 +41,9 @@ services:
       PRODUTOS_URL: http://produtos:3001
       PEDIDOS_URL: http://pedidos:3002
       CLIENTES_URL: http://clientes:3003
+      ENTREGAS_URL: http://entregas:3004
     depends_on:
       - produtos
       - pedidos
       - clientes
+      - entregas
